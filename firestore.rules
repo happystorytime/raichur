@@ -1,0 +1,332 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default-Deny Catch-All)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedEmail() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isStr(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isNumRange(val, minVal, maxVal) {
+      return (val is int || val is float) && val >= minVal && val <= maxVal;
+    }
+
+    function isValidVehicleType(val) {
+      return val in [
+        'Tractor',
+        'Commercial Trailer',
+        'Two Wheeler',
+        'Light Motor Vehicle (LMV)',
+        'Heavy Goods Vehicle (HGV)',
+        'Harvester / Agri Implements',
+        'Auto Rickshaw'
+      ];
+    }
+
+    function isValidWorkStatus(val) {
+      return val in [
+        'New',
+        'In Progress',
+        'Documents Pending',
+        'RTO Inspection Done',
+        'Completed',
+        'Delivered'
+      ];
+    }
+
+    // --- Validation Blueprints ---
+    function isValidWorkspaceMeta(data, userId, metaId) {
+      return data.keys().hasAll(['id', 'ownerId', 'seeded', 'version', 'serverUpdatedAt']) &&
+        data.keys().hasOnly(['id', 'ownerId', 'seeded', 'version', 'serverUpdatedAt']) &&
+        metaId == 'workspace' &&
+        data.id == metaId &&
+        data.ownerId == userId &&
+        data.seeded is bool &&
+        isNumRange(data.version, 1, 100) &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidClient(data, userId, clientId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'clientName', 'mobileNumber', 'address', 'district',
+          'aadhaarNumber', 'vehicleNumber', 'vehicleType', 'chassisNumber',
+          'rcDetails', 'insuranceDetails', 'workDescription', 'registrationDate',
+          'workStatus', 'notes', 'createdAt', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'clientName', 'mobileNumber', 'address', 'district',
+          'aadhaarNumber', 'vehicleNumber', 'vehicleType', 'chassisNumber',
+          'rcDetails', 'insuranceDetails', 'workDescription', 'registrationDate',
+          'workStatus', 'notes', 'createdAt', 'serverUpdatedAt'
+        ]) &&
+        isValidId(clientId) &&
+        data.id == clientId &&
+        data.ownerId == userId &&
+        isStr(data.clientName, 1, 120) &&
+        isStr(data.mobileNumber, 1, 20) &&
+        isStr(data.address, 0, 300) &&
+        isStr(data.district, 1, 80) &&
+        isStr(data.aadhaarNumber, 0, 24) &&
+        isStr(data.vehicleNumber, 1, 30) &&
+        isValidVehicleType(data.vehicleType) &&
+        isStr(data.chassisNumber, 0, 50) &&
+        isStr(data.rcDetails, 0, 160) &&
+        isStr(data.insuranceDetails, 0, 160) &&
+        isStr(data.workDescription, 1, 100) &&
+        isStr(data.registrationDate, 1, 30) &&
+        isValidWorkStatus(data.workStatus) &&
+        isStr(data.notes, 0, 500) &&
+        isStr(data.createdAt, 1, 40) &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidVehicle(data, userId, vehicleId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'vehicleNumber', 'ownerName', 'model',
+          'manufacturingYear', 'chassisNumber', 'engineNumber', 'vehicleType',
+          'rcValidity', 'insuranceExpiry', 'documentStatus', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'vehicleNumber', 'ownerName', 'model',
+          'manufacturingYear', 'chassisNumber', 'engineNumber', 'vehicleType',
+          'rcValidity', 'insuranceExpiry', 'documentStatus', 'serverUpdatedAt'
+        ]) &&
+        isValidId(vehicleId) &&
+        data.id == vehicleId &&
+        data.ownerId == userId &&
+        isStr(data.vehicleNumber, 1, 30) &&
+        isStr(data.ownerName, 1, 120) &&
+        isStr(data.model, 1, 120) &&
+        isNumRange(data.manufacturingYear, 1950, 2100) &&
+        isStr(data.chassisNumber, 0, 50) &&
+        isStr(data.engineNumber, 0, 50) &&
+        isValidVehicleType(data.vehicleType) &&
+        isStr(data.rcValidity, 0, 30) &&
+        isStr(data.insuranceExpiry, 0, 30) &&
+        data.documentStatus in ['Verified', 'Missing PUC', 'Missing Insurance', 'Original Submitted', 'Cleared'] &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidTractorExchange(ex) {
+      return ex is map &&
+        ex.keys().hasAll(['hasExchange', 'exchangeModel', 'exchangeRegNo', 'exchangeValuation']) &&
+        ex.keys().hasOnly(['hasExchange', 'exchangeModel', 'exchangeRegNo', 'exchangeValuation']) &&
+        ex.hasExchange is bool &&
+        isStr(ex.exchangeModel, 0, 120) &&
+        isStr(ex.exchangeRegNo, 0, 30) &&
+        isNumRange(ex.exchangeValuation, 0, 50000000);
+    }
+
+    function isValidTractorNewDetails(nt) {
+      return nt is map &&
+        nt.keys().hasAll(['horsePower', 'implementsAttached', 'salePrice']) &&
+        nt.keys().hasOnly(['horsePower', 'implementsAttached', 'salePrice']) &&
+        isStr(nt.horsePower, 0, 40) &&
+        isStr(nt.implementsAttached, 0, 160) &&
+        isNumRange(nt.salePrice, 0, 50000000);
+    }
+
+    function isValidTractorLoan(ln) {
+      return ln is map &&
+        ln.keys().hasAll(['financer', 'loanAccountNumber', 'sanctionedAmount', 'marginMoney', 'subsidyApplied', 'subsidyAmount']) &&
+        ln.keys().hasOnly(['financer', 'loanAccountNumber', 'sanctionedAmount', 'marginMoney', 'subsidyApplied', 'subsidyAmount']) &&
+        isStr(ln.financer, 0, 120) &&
+        isStr(ln.loanAccountNumber, 0, 60) &&
+        isNumRange(ln.sanctionedAmount, 0, 50000000) &&
+        isNumRange(ln.marginMoney, 0, 50000000) &&
+        ln.subsidyApplied is bool &&
+        isNumRange(ln.subsidyAmount, 0, 50000000);
+    }
+
+    function isValidTractor(data, userId, tractorId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'tractorNumber', 'model', 'manufacturingYear',
+          'chassisNumber', 'ownerName', 'ownerPhone', 'village', 'district',
+          'exchangeDetails', 'newTractorDetails', 'loanDetails',
+          'deliveryStatus', 'deliveryDate', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'tractorNumber', 'model', 'manufacturingYear',
+          'chassisNumber', 'ownerName', 'ownerPhone', 'village', 'district',
+          'exchangeDetails', 'newTractorDetails', 'loanDetails',
+          'deliveryStatus', 'deliveryDate', 'serverUpdatedAt'
+        ]) &&
+        isValidId(tractorId) &&
+        data.id == tractorId &&
+        data.ownerId == userId &&
+        isStr(data.tractorNumber, 1, 40) &&
+        isStr(data.model, 1, 120) &&
+        isNumRange(data.manufacturingYear, 1950, 2100) &&
+        isStr(data.chassisNumber, 0, 50) &&
+        isStr(data.ownerName, 1, 120) &&
+        isStr(data.ownerPhone, 0, 20) &&
+        isStr(data.village, 0, 100) &&
+        isStr(data.district, 0, 80) &&
+        isValidTractorExchange(data.exchangeDetails) &&
+        isValidTractorNewDetails(data.newTractorDetails) &&
+        isValidTractorLoan(data.loanDetails) &&
+        data.deliveryStatus in ['Booked', 'PDI Completed', 'In Showroom Yard', 'Delivered', 'Key Handover Complete'] &&
+        isStr(data.deliveryDate, 0, 30) &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidWorkItem(data, userId, workId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'clientId', 'clientName', 'vehicleNumber', 'workType',
+          'applicationDate', 'submissionDate', 'completionDate', 'fees',
+          'paidAmount', 'pendingAmount', 'workStatus', 'rtoOffice', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'clientId', 'clientName', 'vehicleNumber', 'workType',
+          'applicationDate', 'submissionDate', 'completionDate', 'fees',
+          'paidAmount', 'pendingAmount', 'workStatus', 'rtoOffice', 'serverUpdatedAt'
+        ]) &&
+        isValidId(workId) &&
+        data.id == workId &&
+        data.ownerId == userId &&
+        isStr(data.clientId, 0, 128) &&
+        isStr(data.clientName, 1, 120) &&
+        isStr(data.vehicleNumber, 1, 30) &&
+        isStr(data.workType, 1, 100) &&
+        isStr(data.applicationDate, 1, 30) &&
+        isStr(data.submissionDate, 0, 30) &&
+        isStr(data.completionDate, 0, 30) &&
+        isNumRange(data.fees, 0, 10000000) &&
+        isNumRange(data.paidAmount, 0, 10000000) &&
+        isNumRange(data.pendingAmount, 0, 10000000) &&
+        isValidWorkStatus(data.workStatus) &&
+        isStr(data.rtoOffice, 0, 100) &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    function isValidExpense(data, userId, expenseId) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'date', 'category', 'description', 'amount', 'paymentMode', 'serverUpdatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'ownerId', 'date', 'category', 'description', 'amount', 'paymentMode', 'serverUpdatedAt'
+        ]) &&
+        isValidId(expenseId) &&
+        data.id == expenseId &&
+        data.ownerId == userId &&
+        isStr(data.date, 1, 30) &&
+        isStr(data.category, 1, 80) &&
+        isStr(data.description, 1, 300) &&
+        isNumRange(data.amount, 0, 10000000) &&
+        data.paymentMode in ['Cash', 'UPI / GPay / PhonePe', 'NEFT / RTGS', 'Cheque'] &&
+        data.serverUpdatedAt == request.time;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId}/meta/{metaId} {
+      allow get: if isValidId(metaId) && isVerifiedOwner(userId);
+      allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(metaId) && isVerifiedOwner(userId) && isValidWorkspaceMeta(incoming(), userId, metaId);
+      allow update: if isValidId(metaId) && isVerifiedOwner(userId) && isValidWorkspaceMeta(incoming(), userId, metaId) &&
+        incoming().id == existing().id && incoming().ownerId == existing().ownerId &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['seeded', 'version', 'serverUpdatedAt']);
+      allow delete: if false;
+    }
+
+    match /users/{userId}/clients/{clientId} {
+      allow get: if isValidId(clientId) && isVerifiedOwner(userId);
+      allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(clientId) && isVerifiedOwner(userId) && isValidClient(incoming(), userId, clientId);
+      allow update: if isValidId(clientId) && isVerifiedOwner(userId) && isValidClient(incoming(), userId, clientId) &&
+        incoming().id == existing().id && incoming().ownerId == existing().ownerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'clientName', 'mobileNumber', 'address', 'district', 'aadhaarNumber',
+          'vehicleNumber', 'vehicleType', 'chassisNumber', 'rcDetails',
+          'insuranceDetails', 'workDescription', 'registrationDate', 'workStatus',
+          'notes', 'serverUpdatedAt'
+        ]);
+      allow delete: if isValidId(clientId) && isVerifiedOwner(userId);
+    }
+
+    match /users/{userId}/vehicles/{vehicleId} {
+      allow get: if isValidId(vehicleId) && isVerifiedOwner(userId);
+      allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(vehicleId) && isVerifiedOwner(userId) && isValidVehicle(incoming(), userId, vehicleId);
+      allow update: if isValidId(vehicleId) && isVerifiedOwner(userId) && isValidVehicle(incoming(), userId, vehicleId) &&
+        incoming().id == existing().id && incoming().ownerId == existing().ownerId &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'vehicleNumber', 'ownerName', 'model', 'manufacturingYear',
+          'chassisNumber', 'engineNumber', 'vehicleType', 'rcValidity',
+          'insuranceExpiry', 'documentStatus', 'serverUpdatedAt'
+        ]);
+      allow delete: if isValidId(vehicleId) && isVerifiedOwner(userId);
+    }
+
+    match /users/{userId}/tractors/{tractorId} {
+      allow get: if isValidId(tractorId) && isVerifiedOwner(userId);
+      allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(tractorId) && isVerifiedOwner(userId) && isValidTractor(incoming(), userId, tractorId);
+      allow update: if isValidId(tractorId) && isVerifiedOwner(userId) && isValidTractor(incoming(), userId, tractorId) &&
+        incoming().id == existing().id && incoming().ownerId == existing().ownerId &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'tractorNumber', 'model', 'manufacturingYear', 'chassisNumber',
+          'ownerName', 'ownerPhone', 'village', 'district',
+          'exchangeDetails', 'newTractorDetails', 'loanDetails',
+          'deliveryStatus', 'deliveryDate', 'serverUpdatedAt'
+        ]);
+      allow delete: if isValidId(tractorId) && isVerifiedOwner(userId);
+    }
+
+    match /users/{userId}/workItems/{workId} {
+      allow get: if isValidId(workId) && isVerifiedOwner(userId);
+      allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(workId) && isVerifiedOwner(userId) && isValidWorkItem(incoming(), userId, workId);
+      allow update: if isValidId(workId) && isVerifiedOwner(userId) && isValidWorkItem(incoming(), userId, workId) &&
+        incoming().id == existing().id && incoming().ownerId == existing().ownerId && (
+          incoming().diff(existing()).affectedKeys().hasOnly(['paidAmount', 'pendingAmount', 'workStatus', 'completionDate', 'serverUpdatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'clientId', 'clientName', 'vehicleNumber', 'workType',
+            'applicationDate', 'submissionDate', 'completionDate', 'fees',
+            'paidAmount', 'pendingAmount', 'workStatus', 'rtoOffice', 'serverUpdatedAt'
+          ])
+        );
+      allow delete: if isValidId(workId) && isVerifiedOwner(userId);
+    }
+
+    match /users/{userId}/expenses/{expenseId} {
+      allow get: if isValidId(expenseId) && isVerifiedOwner(userId);
+      allow list: if isVerifiedOwner(userId) && resource.data.ownerId == request.auth.uid;
+      allow create: if isValidId(expenseId) && isVerifiedOwner(userId) && isValidExpense(incoming(), userId, expenseId);
+      allow update: if isValidId(expenseId) && isVerifiedOwner(userId) && isValidExpense(incoming(), userId, expenseId) &&
+        incoming().id == existing().id && incoming().ownerId == existing().ownerId &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'date', 'category', 'description', 'amount', 'paymentMode', 'serverUpdatedAt'
+        ]);
+      allow delete: if isValidId(expenseId) && isVerifiedOwner(userId);
+    }
+  }
+}

@@ -1,0 +1,335 @@
+{
+  "entities": {
+    "WorkspaceMeta": {
+      "title": "Workspace Metadata",
+      "description": "Tracks one-time cloud initialization and sync version for a user workspace.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "seeded": { "type": "boolean" },
+        "version": { "type": "number" },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "ownerId", "seeded", "version", "serverUpdatedAt"]
+    },
+    "ClientRecord": {
+      "title": "Client Record",
+      "description": "Karnataka RTO client registration and vehicle service tracking record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "mobileNumber": { "type": "string", "minLength": 1, "maxLength": 20 },
+        "address": { "type": "string", "maxLength": 300 },
+        "district": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "aadhaarNumber": { "type": "string", "maxLength": 24 },
+        "vehicleNumber": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "vehicleType": {
+          "type": "string",
+          "enum": [
+            "Tractor",
+            "Commercial Trailer",
+            "Two Wheeler",
+            "Light Motor Vehicle (LMV)",
+            "Heavy Goods Vehicle (HGV)",
+            "Harvester / Agri Implements",
+            "Auto Rickshaw"
+          ]
+        },
+        "chassisNumber": { "type": "string", "maxLength": 50 },
+        "rcDetails": { "type": "string", "maxLength": 160 },
+        "insuranceDetails": { "type": "string", "maxLength": 160 },
+        "workDescription": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "registrationDate": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "workStatus": {
+          "type": "string",
+          "enum": [
+            "New",
+            "In Progress",
+            "Documents Pending",
+            "RTO Inspection Done",
+            "Completed",
+            "Delivered"
+          ]
+        },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "clientName",
+        "mobileNumber",
+        "address",
+        "district",
+        "aadhaarNumber",
+        "vehicleNumber",
+        "vehicleType",
+        "chassisNumber",
+        "rcDetails",
+        "insuranceDetails",
+        "workDescription",
+        "registrationDate",
+        "workStatus",
+        "notes",
+        "createdAt",
+        "serverUpdatedAt"
+      ]
+    },
+    "VehicleRecord": {
+      "title": "Vehicle Record",
+      "description": "Vehicle RC validity, insurance expiry, and document verification record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "vehicleNumber": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "manufacturingYear": { "type": "number" },
+        "chassisNumber": { "type": "string", "maxLength": 50 },
+        "engineNumber": { "type": "string", "maxLength": 50 },
+        "vehicleType": {
+          "type": "string",
+          "enum": [
+            "Tractor",
+            "Commercial Trailer",
+            "Two Wheeler",
+            "Light Motor Vehicle (LMV)",
+            "Heavy Goods Vehicle (HGV)",
+            "Harvester / Agri Implements",
+            "Auto Rickshaw"
+          ]
+        },
+        "rcValidity": { "type": "string", "maxLength": 30 },
+        "insuranceExpiry": { "type": "string", "maxLength": 30 },
+        "documentStatus": {
+          "type": "string",
+          "enum": [
+            "Verified",
+            "Missing PUC",
+            "Missing Insurance",
+            "Original Submitted",
+            "Cleared"
+          ]
+        },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "vehicleNumber",
+        "ownerName",
+        "model",
+        "manufacturingYear",
+        "chassisNumber",
+        "engineNumber",
+        "vehicleType",
+        "rcValidity",
+        "insuranceExpiry",
+        "documentStatus",
+        "serverUpdatedAt"
+      ]
+    },
+    "TractorExchangeDetails": {
+      "title": "Tractor Exchange Details",
+      "description": "Old tractor exchange trade-in details.",
+      "type": "object",
+      "properties": {
+        "hasExchange": { "type": "boolean" },
+        "exchangeModel": { "type": "string", "maxLength": 120 },
+        "exchangeRegNo": { "type": "string", "maxLength": 30 },
+        "exchangeValuation": { "type": "number" }
+      },
+      "required": ["hasExchange", "exchangeModel", "exchangeRegNo", "exchangeValuation"]
+    },
+    "TractorNewDetails": {
+      "title": "New Tractor Details",
+      "description": "New showroom tractor specifications and sale price.",
+      "type": "object",
+      "properties": {
+        "horsePower": { "type": "string", "maxLength": 40 },
+        "implementsAttached": { "type": "string", "maxLength": 160 },
+        "salePrice": { "type": "number" }
+      },
+      "required": ["horsePower", "implementsAttached", "salePrice"]
+    },
+    "TractorLoanDetails": {
+      "title": "Tractor Loan Details",
+      "description": "Agricultural loan, margin money, and subsidy details.",
+      "type": "object",
+      "properties": {
+        "financer": { "type": "string", "maxLength": 120 },
+        "loanAccountNumber": { "type": "string", "maxLength": 60 },
+        "sanctionedAmount": { "type": "number" },
+        "marginMoney": { "type": "number" },
+        "subsidyApplied": { "type": "boolean" },
+        "subsidyAmount": { "type": "number" }
+      },
+      "required": [
+        "financer",
+        "loanAccountNumber",
+        "sanctionedAmount",
+        "marginMoney",
+        "subsidyApplied",
+        "subsidyAmount"
+      ]
+    },
+    "TractorRecord": {
+      "title": "Tractor Showroom Record",
+      "description": "Tractor showroom sale, trade-in exchange, bank loan, and delivery status record.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tractorNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "model": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "manufacturingYear": { "type": "number" },
+        "chassisNumber": { "type": "string", "maxLength": 50 },
+        "ownerName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "ownerPhone": { "type": "string", "maxLength": 20 },
+        "village": { "type": "string", "maxLength": 100 },
+        "district": { "type": "string", "maxLength": 80 },
+        "exchangeDetails": { "$ref": "#/entities/TractorExchangeDetails" },
+        "newTractorDetails": { "$ref": "#/entities/TractorNewDetails" },
+        "loanDetails": { "$ref": "#/entities/TractorLoanDetails" },
+        "deliveryStatus": {
+          "type": "string",
+          "enum": [
+            "Booked",
+            "PDI Completed",
+            "In Showroom Yard",
+            "Delivered",
+            "Key Handover Complete"
+          ]
+        },
+        "deliveryDate": { "type": "string", "maxLength": 30 },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "tractorNumber",
+        "model",
+        "manufacturingYear",
+        "chassisNumber",
+        "ownerName",
+        "ownerPhone",
+        "village",
+        "district",
+        "exchangeDetails",
+        "newTractorDetails",
+        "loanDetails",
+        "deliveryStatus",
+        "deliveryDate",
+        "serverUpdatedAt"
+      ]
+    },
+    "WorkTrackerItem": {
+      "title": "Work Tracker Item",
+      "description": "RTO work application order with fees, paid amount, pending balance, and status.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "clientId": { "type": "string", "maxLength": 128 },
+        "clientName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "vehicleNumber": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "workType": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "applicationDate": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "submissionDate": { "type": "string", "maxLength": 30 },
+        "completionDate": { "type": "string", "maxLength": 30 },
+        "fees": { "type": "number" },
+        "paidAmount": { "type": "number" },
+        "pendingAmount": { "type": "number" },
+        "workStatus": {
+          "type": "string",
+          "enum": [
+            "New",
+            "In Progress",
+            "Documents Pending",
+            "RTO Inspection Done",
+            "Completed",
+            "Delivered"
+          ]
+        },
+        "rtoOffice": { "type": "string", "maxLength": 100 },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "clientId",
+        "clientName",
+        "vehicleNumber",
+        "workType",
+        "applicationDate",
+        "submissionDate",
+        "completionDate",
+        "fees",
+        "paidAmount",
+        "pendingAmount",
+        "workStatus",
+        "rtoOffice",
+        "serverUpdatedAt"
+      ]
+    },
+    "ExpenseItem": {
+      "title": "Expense Item",
+      "description": "Business expense voucher for RTO challans, office rent, utilities, and fuel.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "date": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 300 },
+        "amount": { "type": "number" },
+        "paymentMode": {
+          "type": "string",
+          "enum": ["Cash", "UPI / GPay / PhonePe", "NEFT / RTGS", "Cheque"]
+        },
+        "serverUpdatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "date",
+        "category",
+        "description",
+        "amount",
+        "paymentMode",
+        "serverUpdatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/meta/{metaId}": {
+      "schema": { "$ref": "#/entities/WorkspaceMeta" },
+      "description": "Per-user workspace initialization sentinel and sync metadata."
+    },
+    "/users/{userId}/clients/{clientId}": {
+      "schema": { "$ref": "#/entities/ClientRecord" },
+      "description": "User-scoped Karnataka RTO client registration records synced across devices."
+    },
+    "/users/{userId}/vehicles/{vehicleId}": {
+      "schema": { "$ref": "#/entities/VehicleRecord" },
+      "description": "User-scoped vehicle management records synced across devices."
+    },
+    "/users/{userId}/tractors/{tractorId}": {
+      "schema": { "$ref": "#/entities/TractorRecord" },
+      "description": "User-scoped tractor showroom inventory, exchange, and loan records synced across devices."
+    },
+    "/users/{userId}/workItems/{workId}": {
+      "schema": { "$ref": "#/entities/WorkTrackerItem" },
+      "description": "User-scoped RTO work orders and fee tracking records synced across devices."
+    },
+    "/users/{userId}/expenses/{expenseId}": {
+      "schema": { "$ref": "#/entities/ExpenseItem" },
+      "description": "User-scoped business expense vouchers synced across devices."
+    }
+  }
+}

@@ -8,10 +8,20 @@ import {
   FileSpreadsheet,
   RefreshCw,
   LogOut,
+  Copy,
+  Check,
+  ShieldAlert,
+  KeyRound,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
-import { googleSignIn, logout } from '../services/firebaseAuth.ts';
+import {
+  googleSignIn,
+  logout,
+  clearCachedAccessToken,
+  FIREBASE_PROJECT_ID,
+} from '../services/firebaseAuth.ts';
 import { exportToGoogleSheets } from '../utils/googleSheets.ts';
+import { parseAuthError, getFirebaseAuthSettingsUrl, AuthErrorDetails } from '../utils/authErrors.ts';
 import {
   ClientRecord,
   VehicleRecord,
@@ -50,21 +60,67 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
   const [isSyncing, setIsSyncing] = useState(false);
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [authError, setAuthError] = useState<AuthErrorDetails | null>(null);
+  const [copiedDomain, setCopiedDomain] = useState(false);
   const [createdUrl, setCreatedUrl] = useState<string | null>(null);
 
   if (!isOpen) return null;
 
-  const handleSignIn = async () => {
+  const currentHostname = typeof window !== 'undefined' ? window.location.hostname : '';
+  const firebaseAuthSettingsUrl = getFirebaseAuthSettingsUrl(FIREBASE_PROJECT_ID);
+
+  const handleCopyDomain = async () => {
+    const domainToCopy = authError?.domain || currentHostname;
+    if (!domainToCopy) return;
+    let copied = false;
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(domainToCopy);
+        copied = true;
+      }
+    } catch {
+      // Clipboard API may be blocked in embedded iframes; fall back below.
+    }
+    if (!copied) {
+      try {
+        const textarea = document.createElement('textarea');
+        textarea.value = domainToCopy;
+        textarea.setAttribute('readonly', '');
+        textarea.style.position = 'fixed';
+        textarea.style.opacity = '0';
+        document.body.appendChild(textarea);
+        textarea.select();
+        copied = document.execCommand('copy');
+        document.body.removeChild(textarea);
+      } catch {
+        copied = false;
+      }
+    }
+    if (copied) {
+      setCopiedDomain(true);
+      setTimeout(() => setCopiedDomain(false), 2000);
+    }
+  };
+
+  const handleSignIn = async (forceConsent = false) => {
     setIsSigningIn(true);
     setErrorMsg(null);
+    setAuthError(null);
     try {
-      const res = await googleSignIn();
+      const res = await googleSignIn({ forceConsent });
       if (res) {
         onAuthSuccess(res.user, res.accessToken);
+        if (!res.hasSheetsScope) {
+          setAuthError(parseAuthError({ code: 'auth/insufficient-scopes' }, currentHostname));
+        }
       }
     } catch (err: any) {
       console.error('Google sign in failed:', err);
-      setErrorMsg(err.message || 'Failed to sign in with Google');
+      const parsed = parseAuthError(err, currentHostname);
+      setAuthError(parsed);
+      if (!parsed.isUnauthorizedDomain && !parsed.isInsufficientScopes && !parsed.isAuthExpired) {
+        setErrorMsg(parsed.message);
+      }
     } finally {
       setIsSigningIn(false);
     }
@@ -75,6 +131,8 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
       await logout();
       onLogoutSuccess();
       setCreatedUrl(null);
+      setAuthError(null);
+      setErrorMsg(null);
     } catch (err: any) {
       setErrorMsg('Failed to sign out');
     }
@@ -82,12 +140,13 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
 
   const handleExport = async () => {
     if (!accessToken) {
-      setErrorMsg('Please sign in with Google first.');
+      setAuthError(parseAuthError({ code: 'auth/insufficient-scopes' }, currentHostname));
       return;
     }
 
     setIsSyncing(true);
     setErrorMsg(null);
+    setAuthError(null);
     try {
       const result = await exportToGoogleSheets(
         accessToken,
@@ -100,11 +159,22 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
       setCreatedUrl(result.spreadsheetUrl);
     } catch (err: any) {
       console.error('Export error:', err);
-      setErrorMsg(err.message || 'Failed to export to Google Sheets.');
+      const parsed = parseAuthError(err, currentHostname);
+      if (parsed.isInsufficientScopes || parsed.isAuthExpired) {
+        clearCachedAccessToken();
+        if (currentUser) {
+          onAuthSuccess(currentUser, '');
+        }
+        setAuthError(parsed);
+      } else {
+        setErrorMsg(err.message || 'Failed to export to Google Sheets.');
+      }
     } finally {
       setIsSyncing(false);
     }
   };
+
+  const needsPermissionGrant = Boolean(authError?.isInsufficientScopes || authError?.isAuthExpired);
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto">
@@ -125,7 +195,9 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
             </div>
           </div>
           <button
+            type="button"
             onClick={onClose}
+            aria-label="Close Google Sheets modal"
             className="p-1 rounded-lg text-emerald-200 hover:text-white hover:bg-emerald-700 transition cursor-pointer"
           >
             <X className="w-5 h-5" />
@@ -134,6 +206,114 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
 
         {/* Content */}
         <div className="p-6 space-y-4">
+          {authError?.isUnauthorizedDomain && (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-3 text-xs text-amber-950">
+              <div className="flex items-start gap-2.5">
+                <ShieldAlert className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="font-bold text-sm text-amber-950">{authError.title}</h4>
+                  <p className="text-amber-800 mt-1 leading-relaxed">{authError.message}</p>
+                </div>
+              </div>
+
+              {currentHostname && (
+                <div className="flex items-center justify-between gap-2 bg-white border border-amber-200 rounded-lg px-3 py-2">
+                  <code className="font-mono text-[11px] font-bold text-slate-800 truncate">
+                    {currentHostname}
+                  </code>
+                  <button
+                    type="button"
+                    onClick={handleCopyDomain}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 bg-amber-600 hover:bg-amber-700 text-white text-[11px] font-bold rounded-md transition shrink-0 cursor-pointer"
+                  >
+                    {copiedDomain ? (
+                      <>
+                        <Check className="w-3 h-3" />
+                        <span>Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy Domain</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
+
+              <ol className="list-decimal pl-5 space-y-1 text-amber-900 leading-relaxed">
+                <li>Open Firebase Authentication Settings using the button below.</li>
+                <li>
+                  Scroll to <strong>Authorized domains</strong>, click <strong>Add domain</strong>, and paste{' '}
+                  <code className="font-mono bg-amber-100 px-1 rounded">{currentHostname || 'your domain'}</code>.
+                </li>
+                <li>Return here and click <strong>Sign in with Google</strong> again.</li>
+              </ol>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <a
+                  href={firebaseAuthSettingsUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold rounded-lg transition"
+                >
+                  <span>Open Firebase Authorized Domains</span>
+                  <ExternalLink className="w-3.5 h-3.5" />
+                </a>
+                <span className="text-[11px] text-amber-800">
+                  Tip: <strong>Download .xlsx</strong> works offline anytime without sign-in.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {needsPermissionGrant && authError && (
+            <div className="p-4 bg-amber-50 border border-amber-200 rounded-xl space-y-3 text-xs text-amber-950">
+              <div className="flex items-start gap-2.5">
+                <KeyRound className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+                <div>
+                  <h4 className="font-bold text-sm text-amber-950">{authError.title}</h4>
+                  <p className="text-amber-800 mt-1 leading-relaxed">{authError.message}</p>
+                </div>
+              </div>
+
+              <ol className="list-decimal pl-5 space-y-1 text-amber-900 leading-relaxed">
+                <li>
+                  Click <strong>Grant Google Sheets Permission</strong> below.
+                </li>
+                <li>
+                  On Google&apos;s permission screen, make sure the box for{' '}
+                  <strong>Google Sheets spreadsheets</strong> is checked before clicking{' '}
+                  <strong>Continue</strong>.
+                </li>
+                <li>
+                  Return here and click <strong>Create &amp; Sync to Google Sheets</strong>.
+                </li>
+              </ol>
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => handleSignIn(true)}
+                  disabled={isSigningIn}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 bg-amber-700 hover:bg-amber-800 text-white text-xs font-bold rounded-lg transition cursor-pointer disabled:opacity-50"
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSigningIn ? 'animate-spin' : ''}`} />
+                  <span>
+                    {isSigningIn
+                      ? 'Opening Google Prompt...'
+                      : authError.isAuthExpired
+                        ? 'Reconnect Google Account'
+                        : 'Grant Google Sheets Permission'}
+                  </span>
+                </button>
+                <span className="text-[11px] text-amber-800">
+                  Tip: <strong>Download .xlsx</strong> works offline anytime.
+                </span>
+              </div>
+            </div>
+          )}
+
           {errorMsg && (
             <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs font-semibold rounded-lg flex items-center gap-2">
               <AlertCircle className="w-4 h-4 shrink-0" />
@@ -160,7 +340,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
               <div className="pt-2 flex justify-center">
                 <button
                   type="button"
-                  onClick={handleSignIn}
+                  onClick={() => handleSignIn(false)}
                   disabled={isSigningIn}
                   className="inline-flex items-center gap-3 px-5 py-2.5 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold rounded-xl border border-slate-300 shadow-sm transition cursor-pointer disabled:opacity-50"
                 >
@@ -210,6 +390,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
                   </div>
                 </div>
                 <button
+                  type="button"
                   onClick={handleSignOut}
                   className="p-1.5 text-slate-400 hover:text-red-600 transition cursor-pointer"
                   title="Sign Out"
@@ -222,7 +403,7 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
               <div className="bg-emerald-50/60 border border-emerald-200 rounded-xl p-4 space-y-2 text-xs">
                 <div className="font-bold text-emerald-950 flex items-center gap-1.5">
                   <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Ready to Create & Sync Worksheets</span>
+                  <span>Ready to Create &amp; Sync Worksheets</span>
                 </div>
                 <ul className="text-emerald-800 list-disc pl-5 space-y-1 text-[11px]">
                   <li>DASHBOARD (with live formula counters)</li>
@@ -254,24 +435,40 @@ export const GoogleSheetsModal: React.FC<GoogleSheetsModalProps> = ({
               )}
 
               {/* Export Button */}
-              <button
-                type="button"
-                onClick={handleExport}
-                disabled={isSyncing}
-                className="w-full flex items-center justify-center gap-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-md transition cursor-pointer disabled:opacity-50"
-              >
-                {isSyncing ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Creating & Syncing to Google Sheets...</span>
-                  </>
-                ) : (
-                  <>
-                    <Cloud className="w-4 h-4" />
-                    <span>Create & Sync to Google Sheets</span>
-                  </>
-                )}
-              </button>
+              {!accessToken ? (
+                <button
+                  type="button"
+                  onClick={() => handleSignIn(true)}
+                  disabled={isSigningIn}
+                  className="w-full flex items-center justify-center gap-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-md transition cursor-pointer disabled:opacity-50"
+                >
+                  <KeyRound className="w-4 h-4" />
+                  <span>
+                    {isSigningIn
+                      ? 'Opening Google Permission Prompt...'
+                      : 'Authorize Google Sheets & Sync'}
+                  </span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleExport}
+                  disabled={isSyncing}
+                  className="w-full flex items-center justify-center gap-2 py-3 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold rounded-xl shadow-md transition cursor-pointer disabled:opacity-50"
+                >
+                  {isSyncing ? (
+                    <>
+                      <RefreshCw className="w-4 h-4 animate-spin" />
+                      <span>Creating &amp; Syncing to Google Sheets...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Cloud className="w-4 h-4" />
+                      <span>Create &amp; Sync to Google Sheets</span>
+                    </>
+                  )}
+                </button>
+              )}
             </div>
           )}
         </div>

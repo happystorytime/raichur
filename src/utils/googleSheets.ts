@@ -11,19 +11,47 @@ export interface GoogleSheetsExportResult {
   spreadsheetUrl: string;
 }
 
+export class GoogleSheetsApiError extends Error {
+  status: number;
+  reason?: string;
+  isInsufficientScopes: boolean;
+  isUnauthorized: boolean;
+
+  constructor(message: string, status: number, reason?: string) {
+    super(message);
+    this.name = 'GoogleSheetsApiError';
+    this.status = status;
+    this.reason = reason;
+    this.isInsufficientScopes =
+      (status === 403 &&
+        (reason === 'ACCESS_TOKEN_SCOPE_INSUFFICIENT' ||
+          /insufficient authentication scopes|insufficient.*scope/i.test(message))) ||
+      /insufficient authentication scopes/i.test(message);
+    this.isUnauthorized = status === 401;
+  }
+}
+
+async function parseGoogleSheetsError(res: Response, fallbackMessage: string): Promise<GoogleSheetsApiError> {
+  const errorData = await res.json().catch(() => ({}));
+  const message = errorData?.error?.message || `${fallbackMessage}: ${res.statusText || res.status}`;
+  const reason = errorData?.error?.details?.[0]?.reason || errorData?.error?.status;
+  return new GoogleSheetsApiError(message, res.status, reason);
+}
+
 export async function exportToGoogleSheets(
   accessToken: string,
   clients: ClientRecord[],
   vehicles: VehicleRecord[],
   tractors: TractorRecord[],
   workItems: WorkTrackerItem[],
-  expenses: ExpenseItem[]
+  expenses: ExpenseItem[],
+  fetchFn: typeof fetch = fetch
 ): Promise<GoogleSheetsExportResult> {
   const timestamp = new Date().toISOString().slice(0, 10);
   const title = `Karnataka RTO & Tractor Showroom ERP - ${timestamp}`;
 
   // 1. Create spreadsheet with all sheets
-  const createRes = await fetch('https://sheets.googleapis.com/v4/spreadsheets', {
+  const createRes = await fetchFn('https://sheets.googleapis.com/v4/spreadsheets', {
     method: 'POST',
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -44,8 +72,7 @@ export async function exportToGoogleSheets(
   });
 
   if (!createRes.ok) {
-    const errorData = await createRes.json().catch(() => ({}));
-    throw new Error(errorData.error?.message || `Failed to create Google Sheet: ${createRes.statusText}`);
+    throw await parseGoogleSheetsError(createRes, 'Failed to create Google Sheet');
   }
 
   const sheetData = await createRes.json();
@@ -250,7 +277,7 @@ export async function exportToGoogleSheets(
     },
   ];
 
-  const updateRes = await fetch(
+  const updateRes = await fetchFn(
     `https://sheets.googleapis.com/v4/spreadsheets/${spreadsheetId}/values:batchUpdate`,
     {
       method: 'POST',
@@ -266,8 +293,7 @@ export async function exportToGoogleSheets(
   );
 
   if (!updateRes.ok) {
-    const err = await updateRes.json().catch(() => ({}));
-    throw new Error(err.error?.message || 'Failed to populate Google Sheet values');
+    throw await parseGoogleSheetsError(updateRes, 'Failed to populate Google Sheet values');
   }
 
   return { spreadsheetId, spreadsheetUrl };
